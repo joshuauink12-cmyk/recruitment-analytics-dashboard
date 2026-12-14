@@ -16,13 +16,18 @@ def build():
     df = pd.read_csv(ROOT / "data/recruitment_data.csv", parse_dates=list(range(7, 13)))
     n = len(df)
     sources = sorted(df["Recruitment Source"].unique())
-    recruiters = sorted(df.Recruiter.unique())
+    names = dict(zip(sorted(df.Recruiter.unique()), [
+        "Lotte Bos", "Samira Noor", "Milan Vos", "Eva Maas", "Leo Silva"]))
+    months = pd.date_range("2026-01-01", periods=12, freq="MS").strftime("%B").tolist()
     departments = sorted(df.Department.unique())
     hires = df.dropna(subset=["Hire Date"])
     with xlsxwriter.Workbook(OUT) as book:
         dash, raw, calc = [book.add_worksheet(x) for x in
                            ("Dashboard", "Raw Data", "KPI Calculations")]
-        for sheet, color in zip((dash, raw, calc), (TEAL, GREY, BLUE)):
+        source, insights, guide = [book.add_worksheet(x) for x in
+                                   ("Source Analysis", "Insights and Recommendations", "User Guide")]
+        for sheet, color in zip((dash, raw, calc, source, insights, guide),
+                                (TEAL, GREY, BLUE, TEAL, BLUE, GREY)):
             sheet.hide_gridlines(2)
             sheet.set_tab_color(color)
             sheet.set_landscape()
@@ -61,23 +66,30 @@ def build():
                 if pd.notna(value):
                     raw.write(i, j, value, date if 7 <= j <= 12 else cash if j == 16 else None)
             r = i + 1
-            raw.write_formula(i, 18, f'=--AND(OR(Dashboard!$D$4="All",F{r}=Dashboard!$D$4),'
-                              f'OR(Dashboard!$L$4="All",G{r}=Dashboard!$L$4))', None, 1)
+            # Keep original recruiter IDs in the source table. Resolve selectors once.
+            raw.write_formula(i, 18,
+                f"=--AND(OR('KPI Calculations'!$B$44=0,F{r}='KPI Calculations'!$B$44),"
+                f'OR(Dashboard!$F$4="All",G{r}=Dashboard!$F$4),'
+                f'OR(Dashboard!$K$4="All",E{r}=Dashboard!$K$4),'
+                f"OR('KPI Calculations'!$E$44=0,MONTH(H{r})='KPI Calculations'!$E$44))", None, 1)
 
         dash.set_zoom(80)
         dash.set_column_pixels(0, 19, 58)
         dash.set_default_row(20)
         dash.set_row(0, 36)
-        dash.merge_range("A1:T1", "Recruitment performance     /     Netherlands     •     2026", title)
-        dash.merge_range("A2:T2", "Synthetic applications received in 2026   •   Outcomes through 31 December   •   Monthly counts use the date of each event.", hint)
-        dash.merge_range("A3:T3", "Choose a recruiter and source in the green cells. Select All in both to reset. Raw Data filters only change the table view.", label)
-        dash.merge_range("A4:C4", "RECRUITER", band)
-        dash.merge_range("I4:K4", "SOURCE", band)
+        dash.merge_range("A1:T1", "Recruitment Analytics Dashboard", title)
+        dash.merge_range("A2:T2", "NETHERLANDS    /    2026     •     Synthetic data through 31 December     •     Click a green cell and use its arrow. Reset by selecting All in all four cells.", hint)
         dash.set_row(3, 26)
-        for area, values in [("D4:H4", recruiters), ("L4:T4", sources)]:
-            dash.merge_range(area, "All", pick)
-            dash.data_validation(area.split(":")[0], {"validate": "list",
-                                 "source": ["All", *values], "ignore_blank": False})
+        for j, (name, values) in enumerate([("Recruiter", list(names.values())),
+                                           ("Recruitment source", sources),
+                                           ("Department", departments),
+                                           ("Application month", months)]):
+            a, b = col(j*5), col(j*5+3)
+            dash.merge_range(f"{a}3:{b}3", name, band)
+            dash.merge_range(f"{a}4:{b}4", "All", pick)
+            dash.data_validation(a+"4", {"validate": "list", "source": ["All", *values],
+                                         "ignore_blank": False, "error_message": "Select a listed value."})
+
         dash.freeze_panes(4, 0)
 
         calc.set_column("A:A", 31)
@@ -161,6 +173,16 @@ def build():
                     subset.iloc[:,16].sum()/size if size else "–", EUR)
         calc.merge_range("A42:F42", "Time to hire runs from application to signed contract. Department and source costs include all matching applications.", hint)
 
+        calc.write("A44", "Selected recruiter ID", label)
+        calc.write_formula("B44", '=IF(Dashboard!A4="All",0,VLOOKUP(Dashboard!A4,A47:B51,2,FALSE))', text, 0)
+        calc.write("D44", "Month index", label)
+        calc.write_formula("E44", '=IF(Dashboard!P4="All",0,MATCH(Dashboard!P4,D47:D58,0))', text, 0)
+        header(46, ["Fictional recruiter", "Original ID", "", "Month", "Index", ""])
+        for i, (code, name) in enumerate(names.items(), 47):
+            calc.write_row(f"A{i}", [name, code], text)
+        for i, month in enumerate(months, 47):
+            calc.write_row(f"D{i}", [month, i-46], text)
+
         def link(area, ref, value, style):
             dash.merge_range(area, "", style)
             dash.write_formula(area.split(":")[0], "='KPI Calculations'!" + ref, style, value)
@@ -172,7 +194,12 @@ def build():
         for i, (name, ref, style) in enumerate(cards):
             a, b = col(i%4*5), col(i%4*5+4)
             r = 5 + i//4*2
-            dash.merge_range(f"{a}{r}:{b}{r}", name, label)
+            card_label = fmt(ICE, GREY, 10, True)
+            card_label.set_top(2)
+            card_label.set_top_color(TEAL if i%2 else BLUE)
+            card_label.set_right(2)
+            card_label.set_right_color(WHITE)
+            dash.merge_range(f"{a}{r}:{b}{r}", name, card_label)
             dash.set_row(r, 33)
             link(f"{a}{r+1}:{b}{r+1}", ref, cache[ref],
                  fmt(WHITE, TEAL if i%2 else NAVY, 20, True, "left", style))
@@ -225,8 +252,127 @@ def build():
                 value = cache[f"{col(j)}{35+i}"] if j else group
                 link(f"{a}{r}:{b}{r}", f"{col(j)}{35+i}", value,
                      fmt(WHITE if i%2==0 else ICE, NAVY, 11, j==0, "left", style))
-        dash.merge_range("A35:T35", "See KPI Calculations for source conversion, event dates and formulas. Raw Data contains each application and its selection flag.", hint)
+        dash.merge_range("A35:T35", "Trends count events by date within the selected application cohort. See Source Analysis for channel costs and User Guide for definitions.", hint)
         dash.print_area("A1:T35")
+        source.set_column("A:A", 28)
+        source.set_column("B:F", 14)
+        source.set_column("G:K", 19)
+        source.set_default_row(26)
+        source.freeze_panes(4, 1)
+        source.merge_range("A1:K1", "Source Analysis", title)
+        source.set_row(0, 38)
+        source.merge_range("A2:K2", "All four Dashboard filters apply. Compare hire rates alongside volumes. A dash means no eligible applications, decisions or hires.", hint)
+        source.merge_range("A3:F3", "PIPELINE    /    completed milestones", band)
+        source.merge_range("G3:K3", "OUTCOMES    /    conversion, speed and spend", band)
+        source.write_row("A4", ["Source", "Applications", "Screenings", "Interviews", "Offers",
+                                "Hires", "Hire rate", "Acceptance", "Mean days", "Spend", "Cost per hire"], label)
+        for r, group in enumerate(sources + ["All selected"], 5):
+            all_rows = r == 10
+            subset = df if all_rows else df[df["Recruitment Source"] == group]
+            match = [] if all_rows else [("G", f"$A{r}")]
+            source.write(f"A{r}", group, pick if all_rows else text)
+            def metric(c, formula, value, style=NUM):
+                cell_format = fmt(PALE if all_rows else (ICE if r%2==0 else WHITE),
+                                  NAVY, 11, all_rows, "right", style)
+                source.write_formula(f"{c}{r}", "="+formula, cell_format, value)
+            for dest, key in zip("BCDEF", "HIJKM"):
+                metric(dest, count(*match, (key, '">0"')), int(subset.iloc[:,ord(key)-65].count()))
+            nh = int(subset["Hire Date"].count())
+            decisions = subset.dropna(subset=["Offer Decision Date"])
+            amount = subset.iloc[:,16].sum()
+            metric("G", ratio(f"F{r}", f"B{r}"), nh/len(subset), PCT)
+            decided = (*match, ("L", '">0"'))
+            metric("H", ratio(count(*decided, ("O", '"<>Offer Declined"')), count(*decided)),
+                   decisions["Application Status"].ne("Offer Declined").mean() if len(decisions) else "–", PCT)
+            metric("I", ratio(total("R", *match, ("M", '">0"')), f"F{r}"),
+                   subset.iloc[:,17].mean() if nh else "–", "0.0")
+            metric("J", total("Q", *match), amount, EUR)
+            metric("K", ratio(f"J{r}", f"F{r}"), amount/nh if nh else "–", EUR)
+        source.conditional_format("G5:G9", {"type": "data_bar", "bar_color": "#86D7C8"})
+        source.merge_range("A12:K12", "Hire rate divides hires by applications. Acceptance divides accepted offers by recorded decisions. Mean days includes only completed hires.", hint)
+        source.merge_range("A13:K13", "Spend includes every selected application. For an overall cost per hire, divide total spend by total hires. Do not average channel costs.", hint)
+        source.merge_range("A14:K14", "Set Recruitment source to All to compare channels. A zero count means no matching event occurred.", label)
+        add_notes(insights, guide, fmt, title, band, df)
+
+
+
+def add_notes(insights, guide, fmt, title, band, df):
+    """Write full-year observations separately from live dashboard measures."""
+    for sheet, heading, subtitle in [
+        (insights, "Insights and Recommendations",
+         "Full-year synthetic cohort   /   Dashboard filters do not change these findings. These results are not labour market evidence."),
+        (guide, "User Guide",
+         "Start on Dashboard. Use the sheet tabs along the bottom of Excel to explore the results.")]:
+        sheet.set_column("A:A", 31)
+        sheet.set_column("B:C", 57)
+        sheet.set_row(0, 37)
+        sheet.merge_range("A1:C1", heading, title)
+        sheet.merge_range("A2:C2", subtitle, fmt(ICE, GREY))
+        sheet.set_row(1, 26)
+        sheet.freeze_panes(3, 0)
+    insights.write_row("A3", ["Focus", "Observed in the data", "Interpretation and recommended action"], band)
+    insights.set_row(2, 28)
+    by_source = df.groupby("Recruitment Source")
+    apps = by_source.size()
+    hires = by_source["Hire Date"].count()
+    costs = by_source["Recruitment Cost (EUR)"].sum() / hires
+    web, li, agency = "Company Website", "LinkedIn", "Recruitment Agencies"
+    screened, interviewed, offers, decisions, hired = df.iloc[:,8:13].count()
+    lost = decisions - hired
+    findings = [
+        ("01   Source volume",
+         f"LinkedIn brought in {apps[li]} applications and {hires[li]} hires. The company website produced {hires[web]} hires from {apps[web]} applications.",
+         "The largest channel did not produce the most hires. Compare similar vacancies across both channels before moving budget."),
+        ("02   Sourcing efficiency",
+         f"Referrals converted {hires['Employee Referrals']} of {apps['Employee Referrals']} applications ({hires['Employee Referrals']/apps['Employee Referrals']:.1%}). LinkedIn converted {hires[li]/apps[li]:.1%}.",
+         "Only five referral hires underpin this rate. Pilot referral outreach for one role and track conversion and bonus costs together."),
+        ("03   Funnel bottleneck",
+         f"Of {screened} screened applications, {interviewed} reached interview. Only {offers} of those interviews led to offers ({offers/interviewed:.1%}).",
+         "Interview to offer had the lowest progression rate among the main hiring steps. Review screening criteria and interview scorecards with hiring managers."),
+        ("04   Cost efficiency",
+         f"Agencies cost €{costs[agency]:,.2f} per hire across {hires[agency]} hires. Website hires averaged €{costs[web]:,.2f} each.",
+         "The model assigns a fee to agency hires. Review role difficulty and time saved before deciding whether that fee is worthwhile."),
+        ("05   Offer decisions",
+         f"Candidates declined {lost} of {decisions} decided offers. Indeed accounted for {int(((df['Recruitment Source']=='Indeed') & (df['Application Status']=='Offer Declined')).sum())} declines.",
+         "The data cannot explain why candidates declined. Confirm expectations early and record voluntary feedback after each decision.")
+    ]
+    for r, row in enumerate(findings, 3):
+        insights.set_row(r, 76)
+        for j, value in enumerate(row):
+            style = fmt((PALE if j==0 else ICE) if r%2 else WHITE,
+                        TEAL if j==0 else NAVY, 11, j==0)
+            style.set_text_wrap()
+            insights.write(r, j, value, style)
+    insights.merge_range("A10:C10", "Limits on interpretation", band)
+    insights.set_row(9, 24)
+    for r, line in enumerate([
+        "The generator sets stage probabilities and fees. Small groups, job mix and recruiter assignments can distort comparisons.",
+        "Late applications had less time to progress. Active cases are unresolved. The dataset contains no quality-of-hire or retention outcomes."], 11):
+        insights.merge_range(f"A{r}:C{r}", line, fmt(ICE, GREY))
+        insights.set_row(r-1, 26)
+    guide.merge_range("A3:C3", "Using the workbook", band)
+    guide.set_row(2, 24)
+    rows = [
+        ("01   Select a filter", "Click the green value under Recruiter, Recruitment source, Department or Application month. Click the arrow that appears on the right and choose an option."),
+        ("02   Combine and reset", "All four conditions must match. Select All in each green cell to reset. If applications show zero, remove one filter at a time. A dash means a rate or average cannot be calculated."),
+        ("03   Read the trend", "Application month selects when people applied. The chart plots applications and hires on their actual dates. A January applicant may appear as a February hire."),
+        ("04   Read the funnel", "Each bar counts applications reaching a milestone. The same application can appear in several bars. A drop can reflect rejection, withdrawal or a case still in progress."),
+        ("Applications and hires", "Applications count submitted records. Completed hires count signed contracts. Application to hire divides completed hires by all selected applications."),
+        ("Offers and acceptance", "Interview to offer divides offers by interviews. Offers accepted divides accepted offers by recorded decisions, excluding offers still awaiting a response."),
+        ("Mean days to hire", "Average calendar days between application and signed contract for completed hires only. It does not measure the time between opening a vacancy and filling it."),
+        ("Spend and cost per hire", "Total spend adds costs for all selected applications, including unsuccessful ones. Cost per hire divides that total by completed hires."),
+        ("Explore the sheets", "Source Analysis compares channels. KPI Calculations shows counts, formulas and fictional recruiter names matched to IDs. Insights and Recommendations covers the full year."),
+        ("Inspect individual records", "Raw Data contains one application per candidate. Its table filters affect only that sheet. In selection equals 1 for rows matching the Dashboard filters."),
+        ("Rebuild from the CSV", "From the project folder with Python 3.12, run python -m pip install -r requirements.txt and then python scripts/build_dashboard.py. Close Excel first. The script replaces the workbook."),
+        ("Scope and limits", "This fictional Dutch company has 500 applications through 31 December 2026. Costs and outcomes are simulated. Recent applications may be incomplete. Compare similar roles before drawing conclusions.")
+    ]
+    for r, (key, value) in enumerate(rows, 4):
+        guide.set_row(r-1, 43)
+        bg = ICE if r%2==0 else WHITE
+        guide.write(f"A{r}", key, fmt(bg, TEAL, 10, True))
+        style = fmt(bg, NAVY, 11)
+        style.set_text_wrap()
+        guide.merge_range(f"B{r}:C{r}", value, style)
 
 
 if __name__ == "__main__":
