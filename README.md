@@ -2,7 +2,7 @@
 
 An interactive Excel portfolio project for a junior recruiter. It follows 500 fictional applications at a Netherlands-based international company from initial submission to signed contract during 2026.
 
-[Download the Excel workbook](https://github.com/joshuauink12-cmyk/recruitment-analytics-dashboard/raw/refs/heads/development/Recruitment_Analytics_Dashboard.xlsx) · [Data dictionary](docs/data_dictionary.md) · [Synthetic CSV](data/recruitment_data.csv)
+[Download the Excel workbook](https://github.com/joshuauink12-cmyk/recruitment-analytics-dashboard/raw/refs/heads/main/Recruitment_Analytics_Dashboard.xlsx) · [Data dictionary](docs/data_dictionary.md) · [Synthetic CSV](data/recruitment_data.csv)
 
 ![Excel dashboard showing all 500 applications, 34 hires, monthly activity, hiring funnel and department results](docs/dashboard.png)
 
@@ -44,7 +44,7 @@ A dash means the denominator is zero. An offer awaiting a decision does not ente
 Use Python 3.12. pandas and NumPy handle the data, XlsxWriter creates the workbook, and Python's unittest and XML libraries check the output. Run these commands in a terminal.
 
 ```bash
-git clone --branch development --single-branch https://github.com/joshuauink12-cmyk/recruitment-analytics-dashboard.git
+git clone --branch main --single-branch https://github.com/joshuauink12-cmyk/recruitment-analytics-dashboard.git
 cd recruitment-analytics-dashboard
 python -m pip install -r requirements.txt
 python scripts/build_dashboard.py
