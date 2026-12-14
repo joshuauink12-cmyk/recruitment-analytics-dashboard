@@ -1,0 +1,21 @@
+name: Publish v1.0.0
+on:
+  push:
+    branches: [development]
+    paths: ['.github/workflows/publish-v1.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish verified workbook from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          file=Recruitment_Analytics_Dashboard.xlsx
+          gh api "repos/$GH_REPO/contents/$file?ref=ef7fef0c8191983577c1a49dc22997d328319087" --jq .content | base64 -d > "$file"
+          test "$(git hash-object "$file")" = "40f7196f1bce034a0197a0a3ee9a8db63aaa0495"
+          gh release create v1.0.0 "$file" --target ef7fef0c8191983577c1a49dc22997d328319087 --title "Recruitment Analytics Dashboard v1.0.0" --notes "Interactive Excel workbook with four filters, channel analysis and a user guide. All 500 applications are synthetic."
